@@ -2,19 +2,28 @@ const { Telegraf } = require("telegraf");
 
 const bot = new Telegraf(process.env.BOT_TOKEN);
 
-const history = {};
+// память пользователей
+const memory = {};
+
+function addMemory(id, role, content) {
+  if (!memory[id]) memory[id] = [];
+  memory[id].push({ role, content });
+
+  // оставляем только последние 12 сообщений
+  if (memory[id].length > 12) {
+    memory[id].shift();
+  }
+}
 
 bot.start((ctx) => {
-  ctx.reply("Привет! Я твой AI помощник 📚");
+  ctx.reply("🤖 Привет! Я твой AI помощник.\nСпроси меня что угодно по учебе.");
 });
 
 bot.on("text", async (ctx) => {
   const id = ctx.from.id;
   const text = ctx.message.text;
 
-  if (!history[id]) history[id] = [];
-
-  history[id].push({ role: "user", content: text });
+  addMemory(id, "user", text);
 
   try {
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -28,22 +37,31 @@ bot.on("text", async (ctx) => {
         messages: [
           {
             role: "system",
-            content: "Ты умный учебный помощник. Объясняй просто и понятно.",
+            content:
+              "Ты дружелюбный AI-учитель. Объясняй просто, с примерами и шагами.",
           },
-          ...history[id].slice(-10),
+          ...(memory[id] || []),
         ],
       }),
     });
 
     const data = await res.json();
-    const answer = data.choices?.[0]?.message?.content || "Ошибка";
+    const answer =
+      data.choices?.[0]?.message?.content ||
+      "❌ Ошибка ответа AI";
 
-    history[id].push({ role: "assistant", content: answer });
+    addMemory(id, "assistant", answer);
 
-    ctx.reply(answer);
+    // КРАСИВЫЙ вывод
+    ctx.reply(
+      "📚 *Ответ:*\n\n" + answer,
+      { parse_mode: "Markdown" }
+    );
   } catch (e) {
-    ctx.reply("Ошибка AI");
+    ctx.reply("⚠️ Ошибка подключения к AI");
   }
 });
 
 bot.launch();
+
+console.log("🤖 Bot is running...");
